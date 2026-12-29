@@ -1,9 +1,11 @@
 """Exercise the workflow's post-defconfig check, not a reimplemented validator."""
 
 from contextlib import nullcontext
+import hashlib
 from itertools import product
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -11,7 +13,7 @@ import unittest
 
 import yaml
 
-from test_compatibility import REPO, run_bash
+from test_compatibility import REPO, SOURCE, copy_file, run_bash, vendor_package
 from test_ppe_nss import REQUIRED, config
 
 
@@ -29,6 +31,70 @@ def write_apk_index(root):
 
 def workflow(name):
     return yaml.safe_load((REPO / ".github/workflows" / name).read_text(encoding="utf-8"))
+
+
+class PpeSourceTests(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.wrt = self.root / "wrt"
+        self.luci = vendor_package("luci-app-qca-ppe-qos") / "Makefile"
+        self.recipes = [Path("package/qca-nss/nss-wifi-drv/Makefile"),
+                        Path("package/qca-nss/nss-firmware/Makefile"), self.luci,
+                        Path("package/network/config/qca-ppe-qos/Makefile")]
+        for path in self.recipes:
+            copy_file(SOURCE / path, self.wrt / path)
+        run_bash("set -e\ngit init -q\ngit -c core.autocrlf=false add package", self.wrt, {})
+        (self.wrt / ".config").write_text(config("YES"), encoding="utf-8")
+        self.steps = {s["name"]: s.get("run") for s in workflow("WRT-CORE.yml")["jobs"]["core"]["steps"]}
+
+    def record(self):
+        order = list(self.steps)
+        self.assertLess(order.index("Custom Settings"), order.index("Record PPE/NSS Sources"))
+        self.assertLess(order.index("Record PPE/NSS Sources"), order.index("Prewarm Build Cache"))
+        run_bash("set -e\n" + self.steps["Record PPE/NSS Sources"], self.root, {
+            "RUNNER_TEMP": self.root.as_posix(), "WRT_CONFIG": "CR1000A-WIFI-YES",
+            "WRT_BRANCH": "owrt", "WRT_REPO": "https://github.com/yjy116/immortalwrt.git",
+            "WRT_HASH": "a" * 40,
+        })
+
+    def package_report(self):
+        for name in ("package/openwrt-daede/ci/DAEDE-SOURCE.txt", "package/openwrt-honk/ci/HONK-SOURCE.txt",
+                     "tmp/upnp-source/MINIUPNPD-SOURCE.txt"):
+            path = self.wrt / name
+            path.parent.mkdir(parents=True)
+            path.touch()
+        run_bash("set -e\n" + self.steps["Package Firmware"], self.root, {
+            "RUNNER_TEMP": self.root.as_posix(), "WRT_CONFIG": "CR1000A-WIFI-YES", "WRT_TEST": "true",
+        })
+        return (self.wrt / "upload/PPE-NSS-SOURCE.txt").read_text(encoding="utf-8")
+
+    def test_release_uses_tracked_recipes_not_untracked_feed_copies(self):
+        copy_file(SOURCE / self.luci, self.wrt / "package/feeds/luci/luci-app-qca-ppe-qos/Makefile")
+        self.record()
+        report = self.package_report()
+        self.assertIn("profile=CR1000A-WIFI-YES", report)
+        self.assertIn("CONFIG_PACKAGE_luci-app-qca-ppe-qos=y", report)
+        for path in self.recipes:
+            digest = hashlib.sha256((SOURCE / path).read_bytes()).hexdigest()
+            self.assertRegex(report, rf"(?m)^{digest} [ *]{re.escape(path.as_posix())}$")
+        self.assertNotIn("package/feeds/", report)
+
+    def test_missing_native_recipe_is_not_replaced_by_an_untracked_copy(self):
+        run_bash('git rm -q --cached -- "$RECIPE"', self.wrt, {"RECIPE": self.luci.as_posix()})
+        self.assert_invalid_provider()
+
+    def test_ambiguous_native_recipe_is_rejected(self):
+        copy_file(SOURCE / self.luci, self.wrt / "package/other/luci-app-qca-ppe-qos/Makefile")
+        run_bash("git add package/other", self.wrt, {})
+        self.assert_invalid_provider()
+
+    def assert_invalid_provider(self):
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.record()
+        self.assertIn("luci-app-qca-ppe-qos", error.exception.stdout + error.exception.stderr)
+        self.assertFalse((self.root / "PPE-NSS-SOURCE.txt").exists())
 
 
 class OwrtConfigTests(unittest.TestCase):

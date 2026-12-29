@@ -43,7 +43,9 @@ WiFi-YES 使用上游 ath11k 驱动、QCN9074 固件及 CR1000A 板级数据，�
 - 新增上游 `luci-app-qca-ppe-qos` 和 `qca-ppe-qos`，页面位于 **网络 → PPE QoS**，用于硬件分类、DSCP 和优先级。它与 SQM 限速/队列管理互补，保留现有 SQM；使用上游 QoS 默认规则，不额外预设带宽或覆盖用户配置。
 - 上游近期已报告 CR1000A/RE-CS-02 的三频 NSS 崩溃恢复与转发测试，并在 PPE QoS 默认包更新中报告了页面开关和硬件分类验证。这些属于上游证据，不代表本仓库的新固件及全部插件组合已刷机测试；仍需确认 LAN/WAN、无线、代理及 SQM 交互。
 
-`Scripts/CheckOwrt.sh` 在 `make defconfig` 后检查原生 DSA、恢复、NSS 与 QoS 配置。WiFi-NO 拒绝无线驱动包选为 `=y`，但允许上游按设备打包产生的 `=m` 及编译期 NSS 无线集成；WiFi-YES 仍要求三个无线驱动包和 NSS 集成。发布前核对通用 `.manifest` 中显式内置的原生公共包，并拒绝 WiFi-NO 基础清单中出现无线驱动。**该清单来自 `TARGET_DIR_ORIG`，不是各设备追加包后的完整清单**，不能用它单独证明设备镜像中的全部无线包是否存在。Release 附带 `PPE-NSS-SOURCE.txt`，记录源码提交、模式、四份原生包 Makefile 的 SHA256 和关键配置；最终设备镜像内容及实际无线状态仍需分别核对，不把这些检查当作完整编译或刷机测试。
+`Scripts/CheckOwrt.sh` 在 `make defconfig` 后检查原生 DSA、恢复、NSS 与 QoS 配置。WiFi-NO 拒绝无线驱动包选为 `=y`，但允许上游按设备打包产生的 `=m` 及编译期 NSS 无线集成；WiFi-YES 仍要求三个无线驱动包和 NSS 集成。发布前核对通用 `.manifest` 中显式内置的原生公共包，并拒绝 WiFi-NO 基础清单中出现无线驱动。**该清单来自 `TARGET_DIR_ORIG`，不是各设备追加包后的完整清单**，不能用它单独证明设备镜像中的全部无线包是否存在。
+
+配置检查后、缓存预热前，`Record PPE/NSS Sources` 按包目录名查找源码仓库跟踪的四份 Makefile，不依赖 `emortal` 或 `viking` 等父目录名。若某个包缺失或匹配多个路径，该步骤会报出包名并停止。Release 附带的 `PPE-NSS-SOURCE.txt` 记录源码提交、模式、实际路径、SHA256 和关键配置，不代替镜像或实机验证。
 
 **从 main/NSS 固件迁移：** 先备份设置并准备恢复手段，建议不保留旧网络配置刷入，再按新接口重新配置 LAN/VLAN。不要直接恢复旧 `/etc/config/network`、NSS SQM 或硬件 overlay。若手工迁移 `/etc/rc.local`，移除旧 `/lib/rtl/init.sh`、`/lib/aqr/init.sh`、`/lib/mmc/init.sh` 及 `exec-dir`/switch 调用，保留其他自定义命令。这里不自动删除路由器上的用户配置，也未验证从每一种历史固件跨架构升级的安全性。
 

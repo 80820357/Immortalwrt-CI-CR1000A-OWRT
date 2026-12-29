@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_compatibility import REPO, SOURCE, run_bash
+from test_compatibility import REPO, SOURCE, run_bash, vendor_package
 
 
 REQUIRED = (
@@ -106,7 +106,7 @@ class PpeNssTests(unittest.TestCase):
         ath = (SOURCE / "package/kernel/mac80211/ath.mk").read_text(encoding="utf-8")
         self.assertIn("config ATH11K_NSS_WIFI", ath)
         for path in ("package/qca-nss/nss-wifi-drv", "package/qca-nss/nss-firmware",
-                     "package/emortal/luci-app-qca-ppe-qos", "package/network/config/qca-ppe-qos"):
+                     vendor_package("luci-app-qca-ppe-qos"), "package/network/config/qca-ppe-qos"):
             self.assertTrue((SOURCE / path / "Makefile").is_file(), path)
         extras = (REPO / "Config/EXTRA.txt").read_text(encoding="utf-8")
         self.assertIn("CONFIG_PACKAGE_luci-app-qca-ppe-qos=y", extras)

@@ -226,6 +226,26 @@ jobs:
           command -v clang
           clang --version | head -n 1
 
+      - name: Record PPE/NSS Sources
+        run: |
+          cd ./wrt/
+          # Follow native package moves without picking up installed feeds or third-party clones.
+          RECIPES=()
+          for PACKAGE in nss-wifi-drv nss-firmware luci-app-qca-ppe-qos qca-ppe-qos; do
+            RECIPE=$(git ls-files -- ":(glob)package/**/$PACKAGE/Makefile")
+            if [[ -z "$RECIPE" || "$RECIPE" == *$'\n'* || ! -f "$RECIPE" ]]; then
+              echo "::error::Expected one tracked Makefile for $PACKAGE; found: ${RECIPE:-none}"
+              exit 1
+            fi
+            RECIPES+=("$RECIPE")
+          done
+          {
+            printf 'source=%s\nbranch=%s\ncommit=%s\nprofile=%s\n' "$WRT_REPO" "$WRT_BRANCH" "$WRT_HASH" "$WRT_CONFIG"
+            sha256sum "${RECIPES[@]}"
+            grep -E '^CONFIG_(ATH11K_NSS_WIFI|PACKAGE_(kmod-nss-wifi-drv|nss-firmware|luci-app-qca-ppe-qos|qca-ppe-qos))=' .config
+          } > "$RUNNER_TEMP/PPE-NSS-SOURCE.txt"
+          cat "$RUNNER_TEMP/PPE-NSS-SOURCE.txt"
+
       - name: Prewarm Build Cache
         if: env.WRT_TEST != 'true' && steps.restore-build-cache.outputs.cache-matched-key == ''
         run: |
@@ -287,12 +307,7 @@ jobs:
           cp package/openwrt-daede/ci/DAEDE-SOURCE.txt ./upload/
           cp package/openwrt-honk/ci/HONK-SOURCE.txt ./upload/
           cp ./tmp/upnp-source/*.txt ./upload/
-          {
-            printf 'source=%s\nbranch=%s\ncommit=%s\nprofile=%s\n' "$WRT_REPO" "$WRT_BRANCH" "$WRT_HASH" "$WRT_CONFIG"
-            sha256sum package/qca-nss/nss-wifi-drv/Makefile package/qca-nss/nss-firmware/Makefile \
-              package/emortal/luci-app-qca-ppe-qos/Makefile package/network/config/qca-ppe-qos/Makefile
-            grep -E '^CONFIG_(ATH11K_NSS_WIFI|PACKAGE_(kmod-nss-wifi-drv|nss-firmware|luci-app-qca-ppe-qos|qca-ppe-qos))=' .config
-          } > ./upload/PPE-NSS-SOURCE.txt
+          cp "$RUNNER_TEMP/PPE-NSS-SOURCE.txt" ./upload/
 
           if [[ $WRT_TEST != 'true' ]]; then
             set -o pipefail

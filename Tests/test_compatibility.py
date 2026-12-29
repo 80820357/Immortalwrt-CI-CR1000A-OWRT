@@ -31,6 +31,13 @@ def copy_file(source, destination):
     shutil.copyfile(source, destination)
 
 
+def vendor_package(name):
+    recipes = list(SOURCE.glob(f"package/*/{name}/Makefile"))
+    if len(recipes) != 1:
+        raise AssertionError(f"Expected one vendor recipe for {name}, found {recipes}")
+    return recipes[0].parent.relative_to(SOURCE)
+
+
 class LanCompatibilityTests(unittest.TestCase):
     def test_real_handle_script_leaves_native_hardware_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -46,8 +53,8 @@ class LanCompatibilityTests(unittest.TestCase):
             )
             for path in hardware_files:
                 copy_file(SOURCE / path, root / "wrt" / path)
-            for path in ("package/emortal/cr1000a-recovery", "package/kernel/rtl9303",
-                         "package/qca-nss", "package/emortal/luci-app-qca-ppe-qos",
+            for path in (vendor_package("cr1000a-recovery"), "package/kernel/rtl9303",
+                         "package/qca-nss", vendor_package("luci-app-qca-ppe-qos"),
                          "package/network/config/qca-ppe-qos"):
                 shutil.copytree(SOURCE / path, root / "wrt" / path)
             originals = {path.relative_to(root / "wrt"): path.read_bytes()
