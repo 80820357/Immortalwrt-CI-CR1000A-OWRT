@@ -146,6 +146,8 @@ DAE/DAED 自动跟随 [kenzok8/openwrt-daede 的最新正式 Release](https://gi
 
 自 [Vantage 1.3.5](https://github.com/anothaDev/luci-theme-vantage/commit/47a2b481e89431d06164d2cb2aa45dbea050a090) 起，`wired()` 改为 `wired(reply)`。脚本沿用上游函数签名，移除硬件缓存的重置和写入，保留页面对列表截断（`truncated`）、不可用（`unavailable`）及桥表过大（`crowded`）的处理。已用 1.3.4、1.3.7 和 1.3.8 源码验证转换。排查 `Custom Packages` 失败时，可按日志中的 `Vantage source:` 定位实际提交；它在 Honk 校验完成之后执行。
 
+Vantage 1.5.1（`85cc1f3`）包含[上游 #355](https://github.com/anothaDev/luci-theme-vantage/pull/355) 的 VLAN 硬件桥表缓存复用逻辑。CR1000A 仍逐次读取软件桥表，转换时一并移除该缓存专用的 `relearned()`、`same_rows()` 和写缓存前的 `confirmed` 判断。其他代码若仍依赖这些函数，构建会在写入前报错。此处只调整仪表盘采集，不改动 VLAN 或转发配置。
+
 - `Scripts/Vantage.sh` 在 CI 中记录 Vantage 源码提交，调用转换脚本并安装 `Patches/vantage/vantage_bridge.uc`。读取内核维护的 `/sys/class/net/*/brforward` 软件桥表，不扫描交换机硬件表，不改变 PPE/NSS、LAN/WAN、代理、主题或插件选择。
 - 保留上游每端口 128、总计 512 个返回项及 4096 条 FDB 的既有保护；排除本机、多播和已移除端口。读表失败或记录不完整明确报错，不伪装成空列表。ACL 不变。
 - 软件桥接口不提供 VLAN ID，`vlan` 明确为 `null`；零活动时间无法区分静态条目和刚学习条目，因此 `seen` 返回 `null`。当前实测为未开启 VLAN 过滤的 CR1000A 桥接；此接口不能用于精确展示 VLAN-aware bridge 的分 VLAN 客户端，不改动实际 VLAN 配置。

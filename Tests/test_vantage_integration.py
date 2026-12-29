@@ -70,8 +70,8 @@ class VantageIntegrationTests(unittest.TestCase):
                  if line.startswith("import ") and line != BRIDGE_IMPORT]
         self.assertEqual(before, after)
         code = re.sub(r"//[^\n]*", "", actual)
-        for obsolete in ("AF_BRIDGE", "bridge_table", "fdb_last",
-                         "fdb_le", "FDB_DUMP_S", "FDB_PARSE"):
+        for obsolete in ("AF_BRIDGE", "bridge_table", "fdb_last", "relearned(",
+                         "same_rows(", "fdb_le", "FDB_DUMP_S", "FDB_PARSE"):
             self.assertNotIn(obsolete, code)
         # Keep newer upstream wireless, aliases, quiet clients and thermal code.
         first, last = "function norm_mac(v)", "function netdev(v)"
@@ -83,6 +83,7 @@ class VantageIntegrationTests(unittest.TestCase):
         before_wired, after_wired = (text.split(signature, 1)[1] for text in (original, actual))
         collector, suffix = after_wired.split("\n}\n", 1)
         self.assertNotIn("RTM_GETNEIGH", collector)
+        self.assertNotRegex(re.sub(r"//[^\n]*", "", collector), r"\b(tb|same|confirmed)\b")
         # Only the cache reset may disappear from the upstream error path.
         start = before_wired.index("let out = [], per = {};")
         end = before_wired.index("\n\t\t});", before_wired.index("push(out, {", start))
@@ -101,9 +102,17 @@ class VantageIntegrationTests(unittest.TestCase):
     def test_cache_policy_and_comment_changes_do_not_break_adaptation(self):
         source = (SOURCE / PLUGIN).read_text(encoding="utf-8")
         source = re.sub(r"(?m)^[ \t]*//.*\n", "", source)
-        changed = source.replace("if (fdb_last &&", "if (fdb_last && tb.sig !== null &&")
+        changed = source.replace("fdb_last &&", "fdb_last && tb.sig !== null &&", 1)
         self.assertNotEqual(source, changed)
         self.check_adaptation(changed)
+
+    def test_unexpected_use_of_cache_confirmation_rejected_before_install(self):
+        self.assert_upstream_drift_rejected("let out = [], per = {};",
+                                            "let out = [], per = {};\n\tif (confirmed) return [];")
+
+    def test_shared_vlan_helper_used_outside_wired_is_not_silently_removed(self):
+        self.assert_upstream_drift_rejected("function netdev(v) {",
+                                            "function netdev(v) {\n\tif (same_rows(v, [])) return null;")
 
     def test_unrelated_local_variable_is_preserved(self):
         source = (SOURCE / PLUGIN).read_text(encoding="utf-8")

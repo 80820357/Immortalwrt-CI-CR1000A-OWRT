@@ -49,7 +49,14 @@ def without_cache(source):
         source = replace_once(source, rf"^const[ \t]+{name}[ \t]*=[ \t]*\d+;[ \t]*(?://.*)?\n", "")
     for name in ("fdb_last", "fdb_le"):
         source = replace_once(source, rf"^{COMMENTS}let {name} = null;\n\n?", "")
-    return replace_once(source, rf"^{COMMENTS}function bridge_table\(\) \{{\n{BODY}^\}}\n\n?", "")
+    source = replace_once(source, rf"^{COMMENTS}function bridge_table\(\) \{{\n{BODY}^\}}\n\n?", "")
+    # Vantage #355 shares per-VLAN hardware dumps. Neither helper applies to brforward.
+    for name in ("relearned", "same_rows"):
+        if re.search(rf"^function {name}\(", source, re.MULTILINE):
+            source = replace_once(source, rf"^{COMMENTS}function {name}\([^()\n]*\) \{{\n{BODY}^\}}\n\n?", "")
+    if code_only(source).count("RE_VLAN_BASE") == 1:
+        source = replace_once(source, r"^const RE_VLAN_BASE = [^;\n]+;\n", "")
+    return source
 
 
 def software_wired(match):
@@ -65,9 +72,11 @@ def software_wired(match):
     after = re.sub(r"^\t\tfdb_last = null;\n", "", after, flags=re.MULTILINE)
     after = replace_once(after, r"^\n?(?:\t\t//.*\n)*\t\tlet a = .*fdb_le .*tb\.ages.*;\n"
                          r"\n\t\tif \(a && .*\) \{\n(?:\t\t\t.*\n|\n)*\t\t\}\n", "")
-    after = replace_once(after, r"^\tfdb_last = .*;\n\n?", "")
+    # The new confirmation belongs only to the immediately following cache write.
+    after = replace_once(after, r"^(?:\tlet confirmed = same && tb\.multi && [^;\n]*"
+                         r"same_rows\(out, fdb_last\.hosts\);\n)?\tfdb_last = [^;\n]+;\n\n?", "")
     code = code_only(after)
-    if re.search(r"\btb\b", code):
+    if re.search(r"\b(tb|same|confirmed)\b", code):
         raise ValueError("wired(): remaining reference to the old cache")
     for token in ("length(out) >= MAX_HOSTS", ">= MAX_PER_PORT", "push(out, {",
                   "port: n.dev", "bridge: n.master", "return out;"):
@@ -82,7 +91,7 @@ def transform(source):
     source = replace_once(source, "^" + re.escape(RTNL) + "$", RTNL + "\n" + IMPORT)
     source = without_cache(source)
     source = replace_once(source, WIRED, software_wired)
-    obsolete = re.search(r"\b(AF_BRIDGE|bridge_table|fdb_last|fdb_le|FDB_DUMP_S|FDB_PARSE)\b",
+    obsolete = re.search(r"\b(AF_BRIDGE|bridge_table|relearned|same_rows|fdb_last|fdb_le|FDB_DUMP_S|FDB_PARSE)\b",
                          code_only(source))
     if obsolete:
         raise ValueError(f"unexpected remaining bridge dependency: {obsolete.group()}")
